@@ -10,6 +10,16 @@ So far, there are the following scripts accompanying the module:
 
 * dnsimple-ds
 
+## Installation
+
+perl Makefile.PL
+make
+make test
+make install
+
+...well, you can <pre>make test</pre> at the moment, but there aren't any
+because I didn't yet write any...
+
 ## Scripts
 
 ### dnsimple-ds
