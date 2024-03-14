@@ -57,3 +57,6 @@ All rights reserved.
 ## Warranty
 
 There's no warranty that this code is safe, secure, or fit for any purpose.
+
+I'm not responsible if you don't read the code, check its suitability for your
+use case, and wake up to find it's eaten your cat...
