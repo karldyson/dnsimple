@@ -1,0 +1,321 @@
+#!/usr/bin/perl
+
+use strict;
+use DNSimple;
+use Getopt::Long qw/GetOptions/;
+use Pod::Usage;
+
+my %opt;
+my @args = (
+	'force',
+	'config|c=s',
+	'debug|d+',
+	'help|?',
+	'man|m',
+);
+
+GetOptions(\%opt, @args) or pod2usage(2);
+
+pod2usage(1) if $opt{help};
+pod2usage(-exitval => 0, -verbose => 2) if $opt{man};
+
+my $domain = shift || pod2usage("$0: No domain specified.");
+
+my $d = new DNSimple;
+
+$d->debug($opt{debug}) if $opt{debug};
+if($d->debug) {
+	require Data::Dumper;
+	print Data::Dumper::Dumper($d) if $d->debug > 1;
+}
+
+#$d->getConfig('/usr/local/etc/dnsimple_sandbox_badkey.conf') || die "config fail\n";
+if($opt{config} && -f $opt{config}) {
+	$d->getConfig($opt{config}) || die "configuration from $opt{config} failed\n";
+} else {
+	$d->getConfig('/usr/local/etc/dnsimple_sandbox.conf') || die "config fail\n";
+}
+
+print Data::Dumper::Dumper($d) if $d->debug > 1;
+
+$d->domainIsInAccount($domain) || die "domain not in account ".$d->config('account')."\n";
+
+my $dsDigtype = $d->config('ds_digtype') || 'SHA-256';
+my $nameserver = $d->config('nameserver') || '127.0.0.1';
+my $nameserverPort = $d->config('nameserver_port') || 53;
+
+my $debug = $d->debug || 0;
+
+print Data::Dumper::Dumper($d) if $debug;
+
+my $action = shift || 'list';
+
+if($action eq 'list') {
+	dsList();
+}
+elsif($action eq 'add') {
+	my $keytag = shift;
+	require Net::DNS;
+	require Net::DNS::SEC;
+	my $r = new Net::DNS::Resolver;
+	$r->recurse(1);
+	$r->dnssec(1);
+	$r->cdflag(0);
+	$r->usevc(1);
+	$r->nameservers($nameserver);
+	$r->port($nameserverPort);
+	print "sending $domain/DNSKEY query to nameserver $nameserver on port $nameserverPort\n" if $debug;
+	my $q = $r->query($domain, 'DNSKEY');
+	my $keyrr;
+	my @keytags;
+	if($q) {
+		if($q->header->aa) {
+			# the super paranoid could verify the signature against the key here...
+			print "got authoritative answer\n" if $debug;
+		} else {
+			print "got non authoritative answer, checking for validation\n" if $debug;
+			if($q->header->ad) {
+				print "got dnssec validated answer\n" if $debug;
+			} else {
+				print "response was non authoritative and not dnssec validated\n" if $debug;
+				die "error fetching valid keys for domain $domain\n";
+			}
+		}
+		for my $rr ($q->answer()) {
+			next unless $rr->type eq 'DNSKEY';
+			if($keytag) {
+				next unless $rr->keytag eq $keytag;
+				if($rr->keytag eq $keytag) {
+					$keyrr = $rr;
+					last;
+				}
+			} else {
+				push @keytags, $rr->keytag." (".($rr->flags == 257 ? 'KSK' : 'ZSK').")";
+			}
+		}
+	} else {
+		die "query failed for $domain/DNSKEY: ".$r->errorstring."\n";
+	}
+	if($keytag) {
+		die "no DNSKEY found for keytag $keytag in domain $domain\n" unless $keyrr;
+		print "found DNSKEY for keytag $keytag\n" if $debug;
+		$keyrr->print if $debug > 1;
+		my $processAddition = 0;
+		my $forceAddition = $opt{force} ? 1 : 0;
+		unless($keyrr->flags == 257 or $forceAddition) {
+			print "Keytag $keytag is NOT a KSK, are you sure you wish to add...? (y/N): ";
+			chomp(my $userResponse = <STDIN>);
+			if($userResponse =~ m/Y(es)?/i) {
+				print "Proceeding with addition...\n";
+				$processAddition++;
+			} else {
+				print "Addition aborted\n";
+				$processAddition = 0;
+			}
+		} else {
+			$processAddition++;
+		}
+		if($processAddition) {
+			print "constructing DS record...\n" if $debug;
+			my $dsrr = Net::DNS::RR::DS->create($keyrr, digtype => $dsDigtype);
+			$dsrr->print if $debug > 1;
+			my $resp = $d->dsAdd($domain, $dsrr);
+			if($resp) {
+				print "DS for keytag $keytag added with ID ".$resp->{id}."\n";
+			} else {
+				warn "DS addition failed\nError: ".$d->errorstring."\n";
+			}
+		}
+	} else {
+		pod2usage("No keytag supplied to add.\nThere are ".scalar(@keytags)." available keytags in $domain:\n - ".join("\n - ", @keytags));
+	}
+}
+elsif($action eq 'delete') {
+	my $keytag = shift;
+	unless($keytag) {
+		print "no keytag supplied\n";
+		dsList();
+	} else {
+		if($d->dsDelete($domain, $keytag)) {
+		       print "Deletion success\n";
+		} else {
+		       warn "Deletion failed\nError: ".$d->errorstring."\n";;
+	       }
+	}
+} else {
+	pod2usage("$0: Unknown action ($action).");
+}
+
+sub dsList {
+	my $dsrecords = $d->dsList($domain);
+	my $count = scalar(@{$dsrecords});
+	my($p, $q) = $count == 1 ? ('is', 'record') : ('are', 'records');
+	$count = "no" if $count == 0;
+	print "there $p $count ds $q for domain $domain\n";
+	for my $ds (@{$dsrecords}) {
+		printf "  %5d %d %d %s\n",$ds->{keytag},$ds->{algorithm},$ds->{digest_type},$ds->{digest};
+	}
+}
+
+__END__
+
+=head1 NAME
+
+dnsimple-ds - manipulate DS records via the DNSimple API
+
+=head1 SYNOPSIS
+
+ dnsimple-ds [options] domain [action] [keytag]
+
+ Options:
+    --force   force an action, such as addition of a DS for a non KSK DNSKEY
+    --config  override DNSimple module configuration
+    --debug   debug output. Overrides config file and can be specified multiple times for more verbosity
+    --help    brief help
+    --man     man page output
+
+ Actions:
+    list      lists DS records in the TLD
+    add       adds the supplied keytag, or lists keytags found in DNS
+    delete    deletes the supplied keytag, or lists the DS records in the TLD
+
+=head1 OPTIONS
+
+=over 4
+
+=item B<--force>
+
+Force an action, such as the addition of a DS for a non KSK DNSKEY.
+
+=item B<--config /path/to/config>
+
+Specify a config file, overriding any that would otherwise be found in the default location(s).
+
+=item B<--debug, -d>
+
+Debug output.
+
+=item B<--help, -h>
+
+Print a brief help message and exit.
+
+=item B<--man>
+
+Print the manual page and exit.
+
+=back
+
+=head1 ACTIONS
+
+=over 4
+
+=item B<list>
+
+List the DS records in the Top Level Domain (TLD).
+
+=item B<add [keytag]>
+
+If supplied with an optional keytag, the DS record will be created from the DNSKEY and added to the TLD
+
+Otherwise, will list the available DNSKEY keytags as found in DNS
+
+=item B<delete [keytag]>
+
+If supplied with an optional keytag, the DS record will be deleted from the TLD
+
+Otherwise, will list the available DS records found in the TLD (via the registrar API, not via DNS)
+
+=back
+
+=head1 DESCRIPTION
+
+B<This script> provides a way to manipulate DS records within the Top Level Domain (TLD) of a given domain via the DNSimple API.
+
+When adding a DS record, the DNSKEY for the supplied keytag will be looked up in the DNS using the configured DNS server.
+
+This DNS server is expected to either return an authoritative answer for the query, or to validate the response via DNSSEC (and supply AD set in the response).
+
+This script is therefore designed to be run either B<on> the authoritative DNS server, or to be pointed at a trusted validating resolver.
+
+=head1 CAVEATS
+
+Note that as this is DNS, and in the case of additions and deletions, are being made to the TLD registry via the registrar API, there may be a delay in
+seeing the changes in the TLD depending on the mechanism and timing of updates.
+
+If you're checking / troubleshooting updates, remember to check against the TLD authoritative servers, as there will almost certainly be a delay to seeing updates
+due to caching in resolvers.
+
+=head1 FILES
+
+There is no configuration of this script, however, configuration of the required DNSimple module can be supplied to override config found in the default locations.
+
+=head1 EXAMPLES
+
+=over 4
+
+=item B<dnsimple-ds example.com>
+
+This will default to list, and so will show any DS records currently in the TLD via the registry. Note that this doesn't look up the DS records in the TLD DNS.
+
+=item B<dnsimple-ds example.com list>
+
+As above, but the B<list> action is specified.
+
+=item B<dnsimple-ds example.com add>
+
+No keytag is specified, and so the keytag(s) for any current DNSKEY(s) in the DNS will be listed.
+
+The lookup will be done via the nameserver specified in the config file for the DNSimple module.
+
+This nameserver is expected to be either the authoritative server for the domain, or to (be trusted to) do DNSSEC validation of the records.
+
+=item B<dnsimple-ds example.com add 12345>
+
+Addition of the DS record for the specified keytag will be attempted.
+
+The lookup will be done via the nameserver specified in the config file for the DNSimple module.
+
+This nameserver is expected to be either the authoritative server for the domain, or to (be trusted to) do DNSSEC validation of the records.
+
+Note that if the answer is not authoritative (AA is set) or validated (AD is set) then addition will fail.
+
+A warning will be raised if the DNSKEY does not have SEP set (256 as opposed to 257) and the user given the option to proceed.
+
+This can be forced with the B<--force> option.
+
+=item B<dnsimple-ds example.com delete>
+
+No keytag is specified, and so the keytag(s) for any current DS records will be listed.
+
+Note that the lookup will be done via the API and so represents what the registry returns to the registrar.
+
+No lookup is done in DNS.
+
+=item B<dnsimple-ds example.com delete 12345>
+
+The DS record for the specified keytag will be deleted.
+
+=back
+
+=head1 SEE ALSO
+
+Documentation for the L<DNSimple> perl module.
+
+=head1 REPORTING BUGS
+
+Bugs can be reported to the author via email, or, preferrably via the issues feature in the bitbucket repository.
+
+L<https://bitbucket.org/karldyson/dnsimple>
+
+=head1 AUTHOR
+
+Karl Dyson, code@karld.uk
+
+=head1 COPYRIGHT
+
+Copyright (c)2024 Karl Dyson.
+
+All rights reserved.
+
+=cut
+
