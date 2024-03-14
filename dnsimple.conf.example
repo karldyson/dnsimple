@@ -1,0 +1,23 @@
+# mandatory
+
+# api key obtained from your account
+apikey some_api_key
+
+# your account *number* (not your account name)
+account 00000
+
+# the API endpoint
+endpoint https://api.dnsimple.com/v2
+
+# optional
+
+# debug value - > 1 gives more detail
+debug 0
+
+# the supplied script(s) will default to the below
+
+# the nameserver IP
+nameserver 127.0.0.1
+
+# the nameserver port
+nameserver_port 53
