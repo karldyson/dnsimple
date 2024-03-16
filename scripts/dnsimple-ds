@@ -23,7 +23,7 @@ my $domain = shift || pod2usage("$0: No domain specified.");
 
 my $d = new DNSimple;
 
-$d->debug($opt{debug}) if $opt{debug};
+$d->debug($opt{debug}) unless $d->debug;
 if($d->debug) {
 	require Data::Dumper;
 	print Data::Dumper::Dumper($d) if $d->debug > 1;
