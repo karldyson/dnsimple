@@ -29,11 +29,10 @@ if($d->debug) {
 	print Data::Dumper::Dumper($d) if $d->debug > 1;
 }
 
-#$d->getConfig('/usr/local/etc/dnsimple_sandbox_badkey.conf') || die "config fail\n";
 if($opt{config} && -f $opt{config}) {
 	$d->getConfig($opt{config}) || die "configuration from $opt{config} failed\n";
 } else {
-	$d->getConfig('/usr/local/etc/dnsimple_sandbox.conf') || die "config fail\n";
+	$d->getConfig() || die "config fail\n";
 }
 
 print Data::Dumper::Dumper($d) if $d->debug > 1;
