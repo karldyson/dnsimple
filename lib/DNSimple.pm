@@ -499,6 +499,25 @@ sub domainList {
 
 =over
 
+=item B<nsList> - list the NS records in the registry for the domain
+
+Takes a single parameter, being the domain to be checked
+
+=back
+
+=cut
+
+sub nsList {
+	my $self = shift;
+	my $_cursub = (split(/::/,(caller(0))[3]))[-1];
+	my $domain = shift || croak "$_cursub :: expected a domain to be passed in\n";
+	print "$_cursub :: calling get for registrar/domains/$domain/delegation\n" if $self->debug;
+	my $response = $self->get("registrar/domains/$domain/delegation");
+	return $response ? $response->{data} : $response;
+}
+
+=over
+
 =item B<dsList> - list the DS records in the registry for the domain
 
 Takes a single parameter, being the domain to be checked

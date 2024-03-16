@@ -1,0 +1,139 @@
+#!/usr/bin/env perl
+
+$|++;
+
+use strict;
+use DNSimple;
+use JSON;
+
+use Getopt::Long qw/GetOptions/;
+use Pod::Usage;
+
+my %opt;
+my @args = (
+	'config|c=s',
+	'debug|d+',
+	'help|?',
+	'man|m',
+);
+
+GetOptions(\%opt, @args) or pod2usage(2);
+
+pod2usage(1) if $opt{help};
+pod2usage(-exitval => 0, -verbose => 2) if $opt{man};
+
+my $domain = shift || pod2usage("$0: No domain specified.");
+
+my $d = new DNSimple;
+
+$d->debug($opt{'debug'}) unless $d->debug;
+if($d->debug) {
+	require Data::Dumper;
+	print Data::Dumper::Dumper($d) if $d->debug > 1;
+}
+
+if($opt{config} && -f $opt{config}) {
+	$d->getConfig($opt{config}) || die "configuration from $opt{config} failed\n";
+} else {
+	$d->getConfig() || die "config fail\n";
+}
+
+$d->domainIsInAccount($domain) || die "domain $domain is not found in this account\n";
+
+my $nsrecords = $d->nsList($domain);
+if($nsrecords) {
+	my $count = scalar(@{$nsrecords});
+	my($p, $q) = $count == 1 ? ('is', 'record') : ('are', 'records');
+	$count = "no" if $count == 0;
+	print "there $p $count NS $q for domain $domain\n";
+	for my $ns (@{$nsrecords}) {
+		printf "  %s\n",$ns;
+	}
+} else {
+	warn "Lookup failed for NS records for domain $domain\nError: ".$d->errorstring()."\n";
+}
+
+__END__
+
+=head1 NAME
+
+dnsimple-ns - list the NS records for a domain as listed in the registry via the registrar API
+
+=head1 SYNOPSIS
+
+ dnsimple-ns [options] domain
+
+ Options:
+    --config  override DNSimple module configuration
+    --debug   debug output. Overrides config file and can be specified multiple times for more verbosity
+    --help    brief help
+    --man     man page output
+
+=head1 OPTIONS
+
+=over 4
+
+=item B<--config /path/to/config>
+
+Specify a config file, overriding any that would otherwise be found in the default location(s).
+
+=item B<--debug, -d>
+
+Debug output.
+
+=item B<--help, -h>
+
+Print a brief help message and exit.
+
+=item B<--man>
+
+Print the manual page and exit.
+
+=back
+
+=head1 DESCRIPTION
+
+B<This script> provides a way to list the NS records within the Top Level Domain (TLD) of a given domain via the DNS Simple API.
+
+=head1 CAVEATS
+
+Note that as this is DNS, and in the case of additions and deletions, there may be a delay in seeing the changes in the TLD depending on the mechanism and timing of updates.
+
+If you're checking / troubleshooting updates, remember to check against the TLD authoritative servers, as there will almost certainly be a delay to seeing updates
+due to caching in resolvers.
+
+=head1 FILES
+
+There is no configuration of this script, however, configuration of the required DNSimple module can be supplied to override config found in the default locations.
+
+=head1 EXAMPLES
+
+=over 4
+
+=item B<dnsimple-ns example.com>
+
+This will list any NS records currently in the TLD via the registry. Note that this doesn't look up the NS records in the TLD DNS.
+
+=back
+
+=head1 SEE ALSO
+
+Documentation for the L<DNSimple> perl module.
+
+=head1 REPORTING BUGS
+
+Bugs can be reported to the author via email, or, preferrably via the issues feature in the bitbucket repository.
+
+L<https://bitbucket.org/karldyson/dnsimple>
+
+=head1 AUTHOR
+
+Karl Dyson, code@karld.uk
+
+=head1 COPYRIGHT
+
+Copyright (c)2024 Karl Dyson.
+
+All rights reserved.
+
+=cut

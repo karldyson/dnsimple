@@ -8,6 +8,7 @@ Also, a selection of scripts that use the module to acheive given functions.
 
 So far, there are the following scripts accompanying the module:
 
+* dnsimple-ns
 * dnsimple-ds
 
 ## Installation
@@ -23,6 +24,30 @@ make install
 because I didn't yet write any...
 
 ## Scripts
+
+### dnsimple-ns
+
+This script lists the NS records that the registry has listed for the domain.
+
+They should, of course, align with the NS records you see if you query the TLD
+nameservers directly.
+
+However this script is looking at what the registry has via the registrar's API
+and not looking in DNS.
+
+To look in DNS, you'd need a query similar to this, to ensure you get the TLD's
+delegation response rather than the authoritative server's response.
+
+You can tell if you have the delegation as the NS records will be in the 
+AUTHORITY section and not the ANSWER section. If the nameservers listed in the
+RDATA of the NS records are in-bailiwick, the glue should also be present in 
+the ADDITIONAL section.
+
+    dig example.com ns @a.gtld-servers.com
+
+The script doesn't implement the NS manipulation as I don't (yet?) need that as
+I have/run my own nameservers. There may be more development here as and when
+the DNS Simple API supports manipulation of their nameserver sets and/or glue.
 
 ### dnsimple-ds
 
